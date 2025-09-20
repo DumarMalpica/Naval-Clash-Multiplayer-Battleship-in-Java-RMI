@@ -2,12 +2,24 @@ package common;
 
 import java.rmi.Remote;
 import java.rmi.RemoteException;
-import java.util.List;
 
 public interface GameService extends Remote {
-    String registerPlayer(String name) throws RemoteException;
-    boolean placeShips(String player, List<int[]> ships) throws RemoteException;
-    String attack(String player, int x, int y) throws RemoteException;
-    char[][] getBoard(String player) throws RemoteException;
-    String checkWinner() throws RemoteException;
+    // Player management
+    boolean registerPlayer(String playerName) throws RemoteException;
+    String getOpponentName(String playerName) throws RemoteException;
+
+    // Game setup
+    boolean placeShip(String playerName, Ship ship, int x, int y, boolean isHorizontal) throws RemoteException;
+    boolean areAllShipsPlaced(String playerName) throws RemoteException;
+
+
+    // Game play
+    Cell.CellState attack(String attackerName, int x, int y) throws RemoteException;
+    Board getPlayerBoard(String playerName) throws RemoteException;
+    String getCurrentTurnPlayer() throws RemoteException;
+
+
+    // Game state
+    String getWinner() throws RemoteException;
+    boolean isGameOver() throws RemoteException;
 }
