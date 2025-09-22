@@ -9,6 +9,9 @@ import javax.swing.*;
 import java.awt.*;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
+import java.rmi.RemoteException;
+
+import java.util.Random;
 
 public class ClientMain {
 
@@ -20,21 +23,51 @@ public class ClientMain {
     private static JLabel statusLabel;
 
     public static void main(String[] args) {
-        try {
-            Registry registry = LocateRegistry.getRegistry("localhost", 1099);
-            gameService = (GameService) registry.lookup("Battleship");
+        SwingUtilities.invokeLater(() -> {
+            try {
+                // Realizamos operaciones de red antes de crear la GUI
+                // En una aplicación real, es posible una pantalla de carga
+                Registry registry = LocateRegistry.getRegistry("localhost", 1099);
+                gameService = (GameService) registry.lookup("Battleship");
 
-            playerName = JOptionPane.showInputDialog("Enter your name:");
-            if (gameService.registerPlayer(playerName)) {
-                initializeGUI();
-                placeShips();
-                startGameLoop();
-            } else {
-                JOptionPane.showMessageDialog(null, "Game is full.");
+                playerName = JOptionPane.showInputDialog("Ingresa tu apodo:");
+                if (gameService.registerPlayer(playerName)) {
+                    initializeGUI();
+                    startPingThread();
+                    // Esperar a que el juego esté listo para la colocación de los barcos
+                    new Thread(() -> {
+                        try {
+                            SwingUtilities.invokeLater(() -> statusLabel.setText("Esperando contrincante...(Los barcos se mostraran cuando inicie la partida)"));
+
+                            while (true) {
+                                String currentState = gameService.getGameState();
+                                if ("PLACING_SHIPS".equals(currentState) || "IN_PROGRESS".equals(currentState)) {
+                                    break;
+                                }
+                                Thread.sleep(1000);
+                            }
+
+                            // Ahora en estado PLACING_SHIPS
+                            SwingUtilities.invokeLater(() -> statusLabel.setText("Colocando Barcos..."));
+                            placeShips(); // Esto colocará 5 barcos
+
+                            // Enviar señal al servidor de que los barcos están colocados
+                            gameService.areAllShipsPlaced(playerName);
+
+                            startGameLoop();
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                } else {
+                    JOptionPane.showMessageDialog(null, "Juego Completo");
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                JOptionPane.showMessageDialog(null, "Error de conexion con el servidor: " + e.getMessage(), "Conexion de Error", JOptionPane.ERROR_MESSAGE);
+                System.exit(1);
             }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        });
     }
 
     private static void initializeGUI() {
@@ -44,12 +77,16 @@ public class ClientMain {
 
         playerPanel = new JPanel(new GridLayout(10, 10));
         opponentPanel = new JPanel(new GridLayout(10, 10));
-        statusLabel = new JLabel("Placing ships...");
+        statusLabel = new JLabel("Esperando contrincante...(Los barcos se mostraran cuando inicie la partida)"); // Estado inicial más preciso
+
+        // Inicializar los tableros con casillas azules vacías
+        initializeGrid(playerPanel);
+        initializeGrid(opponentPanel);
 
         frame.setLayout(new BorderLayout());
         JPanel boardsPanel = new JPanel(new GridLayout(1, 2));
-        boardsPanel.add(createTitledPanel(playerPanel, "Your Board"));
-        boardsPanel.add(createTitledPanel(opponentPanel, "Opponent's Board"));
+        boardsPanel.add(createTitledPanel(playerPanel, "Tu tablero"));
+        boardsPanel.add(createTitledPanel(opponentPanel, "Tablero del oponente"));
 
         frame.add(boardsPanel, BorderLayout.CENTER);
         frame.add(statusLabel, BorderLayout.SOUTH);
@@ -57,36 +94,77 @@ public class ClientMain {
         frame.setVisible(true);
     }
 
-    private static void placeShips() throws Exception {
-        // Hardcoded ship placement for simplicity
-        gameService.placeShip(playerName, new Ship(5), 0, 0, true);
-        gameService.placeShip(playerName, new Ship(4), 0, 2, false);
-        gameService.placeShip(playerName, new Ship(3), 3, 3, true);
-        gameService.placeShip(playerName, new Ship(3), 6, 5, false);
-        gameService.placeShip(playerName, new Ship(2), 8, 8, true);
+    private static void initializeGrid(JPanel panel) {
+        panel.removeAll();
+        for (int i = 0; i < 100; i++) { // Tablero de 10x10
+            JButton button = new JButton();
+            button.setBackground(Color.BLUE);
+            button.setEnabled(false); // Los botones no son interactivos hasta que sea el turno del jugador
+            panel.add(button);
+        }
+        panel.revalidate();
+        panel.repaint();
+    }
 
-        gameService.areAllShipsPlaced(playerName);
-        updateBoards();
+    private static void placeShips() throws Exception {
+        Random random = new Random();
+        int[] shipSizes = {5, 4, 3, 3, 2};
+        int boardSize = 10; // Asumiendo un tablero de 10x10
+
+        for (int size : shipSizes) {
+            boolean placed = false;
+            while (!placed) {
+                int x = random.nextInt(boardSize);
+                int y = random.nextInt(boardSize);
+                boolean isHorizontal = random.nextBoolean();
+                
+                if (gameService.placeShip(playerName, new Ship(size), x, y, isHorizontal)) {
+                    placed = true;
+                }
+            }
+        }
+
+        // Actualizar la GUI en el EDT para mostrar los barcos colocados
+        SwingUtilities.invokeLater(() -> {
+            try {
+                updateBoards();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
     }
 
     private static void startGameLoop() {
         new Thread(() -> {
             try {
                 while (!gameService.isGameOver()) {
+                    // Obtener el estado del servidor
                     String currentPlayer = gameService.getCurrentTurnPlayer();
-                    if (playerName.equals(currentPlayer)) {
-                        statusLabel.setText("Your turn.");
-                        enableOpponentBoard(true);
-                    } else {
-                        statusLabel.setText("Waiting for " + (currentPlayer != null ? currentPlayer : "opponent") + "...");
-                        enableOpponentBoard(false);
-                    }
-                    updateBoards();
+                    
+                    // Actualizar la GUI en el EDT
+                    SwingUtilities.invokeLater(() -> {
+                        try {
+                            if (playerName.equals(currentPlayer)) {
+                                statusLabel.setText("Tu turno.");
+                                enableOpponentBoard(true);
+                            } else {
+                                statusLabel.setText("Esperando a " + (currentPlayer != null ? currentPlayer : "oponente") + "...");
+                                enableOpponentBoard(false);
+                            }
+                            updateBoards();
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    });
+                    
                     Thread.sleep(1000);
                 }
+                // El juego ha terminado, actualizar la GUI en el EDT
                 String winner = gameService.getWinner();
-                statusLabel.setText("Game Over! Winner: " + winner);
-                enableOpponentBoard(false);
+                SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText("Game Over! Ganador: " + winner);
+                    enableOpponentBoard(false);
+                });
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -128,6 +206,11 @@ public class ClientMain {
                     final int finalX = x;
                     final int finalY = y;
                     button.addActionListener(e -> attack(finalX, finalY));
+
+                    // Deshabilitar el botón si la casilla ya ha sido atacada
+                    if (cell.isHit()) {
+                        button.setEnabled(false);
+                    }
                 }
                 panel.add(button);
             }
@@ -137,12 +220,24 @@ public class ClientMain {
     }
 
     private static void attack(int x, int y) {
-        try {
-            gameService.attack(playerName, x, y);
-            updateBoards();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        // Deshabilitar el tablero para evitar múltiples ataques mientras uno está en progreso
+        enableOpponentBoard(false);
+        // Realizar llamada de red fuera del EDT
+        new Thread(() -> {
+            try {
+                gameService.attack(playerName, x, y);
+                // Actualizar la GUI en el EDT
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        updateBoards();
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }).start();
     }
 
     private static void enableOpponentBoard(boolean enabled) {
@@ -156,5 +251,24 @@ public class ClientMain {
         titledPanel.setBorder(BorderFactory.createTitledBorder(title));
         titledPanel.add(panel, BorderLayout.CENTER);
         return titledPanel;
+    }
+
+    private static void startPingThread() {
+        Thread pingThread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    gameService.ping(playerName);
+                    Thread.sleep(5000); // Enviar ping cada 5 segundos
+                } catch (RemoteException e) {
+                    System.err.println("Se perdió la conexión con el servidor.");
+                    break; // Dejar de enviar pings si el servidor es inalcanzable
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // Preservar el estado de interrupción
+                    break;
+                }
+            }
+        });
+        pingThread.setDaemon(true); // Permite que la JVM se cierre
+        pingThread.start();
     }
 }

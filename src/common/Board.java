@@ -86,4 +86,8 @@ public class Board implements Serializable {
     public Cell getCell(int x, int y) {
         return grid[x][y];
     }
+
+    public int getShipCount() {
+        return ships.size();
+    }
 }
