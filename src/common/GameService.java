@@ -20,6 +20,8 @@ public interface GameService extends Remote {
 
 
     // Game state
+    String getGameState() throws RemoteException;
     String getWinner() throws RemoteException;
     boolean isGameOver() throws RemoteException;
+    void ping(String playerName) throws RemoteException;
 }

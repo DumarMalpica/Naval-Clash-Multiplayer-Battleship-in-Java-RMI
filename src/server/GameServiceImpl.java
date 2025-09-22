@@ -6,13 +6,19 @@ import java.rmi.RemoteException;
 import java.rmi.server.UnicastRemoteObject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class GameServiceImpl extends UnicastRemoteObject implements GameService {
     private final List<Player> players = new ArrayList<>();
+    private final Map<String, Long> lastPingTimes = new ConcurrentHashMap<>();
+    private static final long PING_TIMEOUT = 15000; // 15 segundos
+    private static final long PING_CHECK_INTERVAL = 5000; // 5 segundos
+
     private int currentPlayerIndex = 0;
     private String winner = null;
 
-    private enum GameState {
+    public enum GameState {
         WAITING_FOR_PLAYERS,
         PLACING_SHIPS,
         IN_PROGRESS,
@@ -23,19 +29,78 @@ public class GameServiceImpl extends UnicastRemoteObject implements GameService 
 
     public GameServiceImpl() throws RemoteException {
         super();
+        startConnectionMonitor();
+    }
+
+    private void startConnectionMonitor() {
+        new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(PING_CHECK_INTERVAL);
+                    checkPlayerConnections();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    System.err.println("Conexion del monitor interrumpida.");
+                    break;
+                }
+            }
+        }).start();
+    }
+
+    private void checkPlayerConnections() {
+        if (players.isEmpty()) {
+            return; // No hay jugadores que comprobar
+        }
+
+        long currentTime = System.currentTimeMillis();
+        List<Player> disconnectedPlayers = new ArrayList<>();
+
+        synchronized (this) {
+            if (players.isEmpty()) {
+                return;
+            }
+
+            for (Player player : players) {
+                Long lastPing = lastPingTimes.get(player.getName());
+                if (lastPing == null || (currentTime - lastPing) > PING_TIMEOUT) {
+                    disconnectedPlayers.add(player);
+                }
+            }
+
+            if (!players.isEmpty() && disconnectedPlayers.size() == players.size()) {
+                System.out.println("Los jugadores se desconectaron. Reiniciando el juego.");
+                resetGame();
+            }
+        }
+    }
+
+    private synchronized void resetGame() {
+        players.clear();
+        lastPingTimes.clear();
+        gameState = GameState.WAITING_FOR_PLAYERS;
+        currentPlayerIndex = 0;
+        winner = null;
+        System.out.println("El juego fue reseteado.");
     }
 
     @Override
     public synchronized boolean registerPlayer(String playerName) throws RemoteException {
         if (players.size() < 2) {
-            Player newPlayer = new Player(playerName, 10); // 10x10 board
+            Player newPlayer = new Player(playerName, 10);
             players.add(newPlayer);
+            lastPingTimes.put(playerName, System.currentTimeMillis());
             if (players.size() == 2) {
                 gameState = GameState.PLACING_SHIPS;
             }
+            System.out.println("Se conecto el jugador: " + playerName );
             return true;
         }
         return false;
+    }
+
+    @Override
+    public void ping(String playerName) throws RemoteException {
+        lastPingTimes.put(playerName, System.currentTimeMillis());
     }
 
     @Override
@@ -61,40 +126,35 @@ public class GameServiceImpl extends UnicastRemoteObject implements GameService 
 
     @Override
     public boolean areAllShipsPlaced(String playerName) throws RemoteException {
-        // For simplicity, we'll assume ships are placed if there's at least one.
-        // A more robust implementation would check for a specific number of ships.
         Player player = getPlayer(playerName);
-        if (player != null) {
-            // A real implementation would check if the player has placed all their ships.
-            // For now, we'll transition to IN_PROGRESS when both players have placed at least one ship.
-            if (players.size() == 2 && getPlayer(getOpponentName(playerName)).getBoard().allShipsSunk() == false) {
-                 gameState = GameState.IN_PROGRESS;
-                 return true;
+        if (player == null) {
+            return false;
+        }
+        if (players.size() == 2) {
+            Player opponent = getPlayer(getOpponentName(playerName));
+            if (player.getBoard().getShipCount() == 5 && opponent != null && opponent.getBoard().getShipCount() == 5) {
+                gameState = GameState.IN_PROGRESS;
             }
         }
-        return false;
+        return player.getBoard().getShipCount() == 5;
     }
 
     @Override
     public Cell.CellState attack(String attackerName, int x, int y) throws RemoteException {
         if (gameState != GameState.IN_PROGRESS || !players.get(currentPlayerIndex).getName().equals(attackerName)) {
-            // Not the player's turn or game not in progress
             return null;
         }
-
         Player attacker = players.get(currentPlayerIndex);
         Player opponent = players.get((currentPlayerIndex + 1) % 2);
-
+        if (opponent.getBoard().getCell(x, y).isHit()) {
+            return opponent.getBoard().getCell(x, y).getState();
+        }
         Cell.CellState result = opponent.getBoard().attack(x, y);
-
         if (opponent.getBoard().allShipsSunk()) {
             winner = attacker.getName();
             gameState = GameState.GAME_OVER;
         }
-
-        // Switch turns
         currentPlayerIndex = (currentPlayerIndex + 1) % 2;
-
         return result;
     }
 
@@ -106,8 +166,6 @@ public class GameServiceImpl extends UnicastRemoteObject implements GameService 
         }
         return null;
     }
-
-
 
     @Override
     public String getCurrentTurnPlayer() throws RemoteException {
@@ -125,6 +183,11 @@ public class GameServiceImpl extends UnicastRemoteObject implements GameService 
     @Override
     public boolean isGameOver() throws RemoteException {
         return gameState == GameState.GAME_OVER;
+    }
+
+    @Override
+    public String getGameState() throws RemoteException {
+        return gameState.name();
     }
 
     private Player getPlayer(String playerName) {
