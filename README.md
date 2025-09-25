@@ -43,4 +43,4 @@ Principios de diseño de aplicaciones distribuidas
 
 Patrón Cliente-Servidor
 
-![Diagrama de Clases](./DIAGRAMA%20DE%20CLASES.png)
+![Diagrama de Clases](docs/DIAGRAMA%20DE%20CLASES.png)

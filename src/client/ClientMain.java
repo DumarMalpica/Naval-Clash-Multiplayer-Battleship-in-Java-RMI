@@ -27,8 +27,9 @@ public class ClientMain {
             try {
                 // Realizamos operaciones de red antes de crear la GUI
                 // En una aplicación real, es posible una pantalla de carga
-                Registry registry = LocateRegistry.getRegistry("localhost", 1099);
+                Registry registry = LocateRegistry.getRegistry("10.147.20.101", 1099);
                 gameService = (GameService) registry.lookup("Battleship");
+
 
                 playerName = JOptionPane.showInputDialog("Ingresa tu apodo:");
                 if (gameService.registerPlayer(playerName)) {
