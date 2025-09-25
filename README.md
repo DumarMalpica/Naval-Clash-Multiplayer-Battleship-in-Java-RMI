@@ -42,3 +42,5 @@ Java RMI (Remote Method Invocation)
 Principios de diseño de aplicaciones distribuidas
 
 Patrón Cliente-Servidor
+
+![Diagrama de Clases](./DIAGRAMA%20DE%20CLASES.png)
