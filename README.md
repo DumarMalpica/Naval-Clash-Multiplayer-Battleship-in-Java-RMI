@@ -43,4 +43,5 @@ Principios de diseño de aplicaciones distribuidas
 
 Patrón Cliente-Servidor
 
-uml final.png
+![Diagrama UML](uml%20final.png)
+
