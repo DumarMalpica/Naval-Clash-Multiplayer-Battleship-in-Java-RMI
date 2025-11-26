@@ -42,3 +42,23 @@ Java RMI (Remote Method Invocation)
 Principios de diseño de aplicaciones distribuidas
 
 Patrón Cliente-Servidor
+
+
+ Estructura
+
+ Naval-Clash-Multiplayer-Battleship
+├── docs/
+├── out/
+├── src/
+│   ├── client/
+│   │   └── ClientMain.java
+│   ├── common/
+│   │   ├── Board.java
+│   │   ├── Cell.java
+│   │   ├── GameService.java
+│   │   ├── Player.java
+│   │   └── Ship.java
+│   └── server/
+│       ├── GameServiceImpl.java
+│       └── ServerMain.java
+└── README.md
